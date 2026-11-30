@@ -79,6 +79,7 @@ export type ExpenseLine = {
 }
 export type Expense = {
   id: string; date: string; amount: number; description: string; categoryId: string; categoryName: string
+  budgetPeriodId?: string | null
   subcategoryId?: string | null; subcategoryName?: string | null; merchantName?: string | null; merchantTaxNumber?: string | null
   origin: number | 'Manual' | 'Recurring' | 'Receipt'; status: number | 'Planned' | 'Confirmed' | 'Cancelled'; lines: ExpenseLine[]
 }
@@ -93,8 +94,9 @@ export type ExpensePayloadLine = {
 export type ExpensePayload = {
   categoryId?: string | null; subcategoryId?: string | null; date: string; amount: number; description: string
   merchantName?: string | null; merchantTaxNumber?: string | null; origin: number; lines?: ExpensePayloadLine[] | null
+  budgetPeriodId?: string | null
 }
-export type UpdateExpensePayload = Omit<ExpensePayload, 'origin'>
+export type UpdateExpensePayload = Omit<ExpensePayload, 'origin' | 'budgetPeriodId'>
 export type Dashboard = {
   month: string; budget: number; plannedIncome: number; confirmedExpenses: number; available: number
   categories: { categoryId: string; categoryName: string; budget: number | null; spent: number; available: number | null }[]
@@ -116,7 +118,7 @@ export type HouseholdInsightsResponse = {
   month: string; generatedAtUtc: string; currency: string; historyMonths: number; insights: FinancialInsight[]
 }
 export type Budget = {
-  id: string; name: string; startMonth: string; endMonth: string; monthlyAmount: number; status: number; generatedIncomeCount: number
+  id: string; name: string; startMonth: string; endMonth: string; monthlyAmount: number; status: number | 'Active' | 'Closed' | 'Cancelled'; generatedIncomeCount: number; isPrimary?: boolean
   allocations: { categoryId: string; categoryName: string; monthlyAmount: number }[]
 }
 export type RecurringExpense = {
@@ -124,9 +126,48 @@ export type RecurringExpense = {
   merchantTaxNumber?: string; amount: number; frequency: number; startDate: string; endDate?: string
   nextOccurrenceDate: string; isActive: boolean
 }
+const recurrenceFrequencyCodes = { Weekly: 1, Monthly: 2, Quarterly: 3, Annual: 4 } as const
+type RecurringExpenseResponse = Omit<RecurringExpense, 'frequency'> & {
+  frequency: number | keyof typeof recurrenceFrequencyCodes
+}
+
+function normalizeRecurringExpense(expense: RecurringExpenseResponse): RecurringExpense {
+  return {
+    ...expense,
+    frequency: typeof expense.frequency === 'number' ? expense.frequency : recurrenceFrequencyCodes[expense.frequency],
+  }
+}
+
 export type RecurringExpensePayload = Omit<RecurringExpense, 'id' | 'nextOccurrenceDate' | 'isActive'>
 export type CreateRecurringExpensePayload = RecurringExpensePayload & { materializeNow?: boolean }
 export type RecurringExpenseMaterialization = { createdCount: number; throughDate: string; nextOccurrenceDate: string; isActive: boolean }
+export type SavingsTransactionType = 'InitialDeposit' | 'Deposit' | 'Interest' | 'Withdrawal' | 'Fee'
+export type SavingsTransaction = {
+  id: string; date: string; amount: number; balanceChange: number; type: SavingsTransactionType; description?: string | null
+}
+export type SavingsAccount = {
+  id: string; name: string; institution?: string | null; description?: string | null; balance: number
+  totalDeposits: number; totalInterest: number; totalWithdrawals: number; isActive: boolean; transactions: SavingsTransaction[]
+}
+export type LoanStatus = 'Active' | 'Paid' | 'Cancelled'
+export type LoanPaymentType = 'RegularPayment' | 'ExtraAmortization' | 'Adjustment'
+export type LoanPayment = {
+  id: string; expenseId?: string | null; date: string; amount: number; principalAmount: number; interestAmount: number
+  type: LoanPaymentType; description?: string | null
+}
+export type Loan = {
+  id: string; name: string; lender?: string | null; originalPrincipal: number; annualInterestRate: number; termMonths: number
+  startDate: string; outstandingPrincipal: number; totalPrincipalPaid: number; totalInterestPaid: number; status: LoanStatus
+  totalAccruedInterest: number; outstandingInterest: number
+  recurringExpenseId?: string | null; payments: LoanPayment[]
+}
+export type LoanPaymentPlanItem = {
+  number: number; dueDate: string; openingPrincipal: number; payment: number; principal: number; interest: number; closingPrincipal: number
+}
+export type LoanPaymentPlan = {
+  loanId: string; generatedAt: string; outstandingPrincipal: number; estimatedMonthlyPayment: number
+  remainingPayments: number; totalProjectedInterest: number; items: LoanPaymentPlanItem[]
+}
 export type ReceiptParseLine = {
   description: string; quantity?: number | null; unitPrice?: number | null; amount: number
   suggestedCategoryId?: string | null; suggestedCategoryName?: string | null
@@ -212,10 +253,28 @@ export const api = {
   dashboard: (householdId: string, year: number, month: number, token: string, signal?: AbortSignal) => request<Dashboard>(`/api/households/${householdId}/dashboard/${year}/${month}`, { signal }, token),
   insights: (householdId: string, year: number, month: number, token: string, signal?: AbortSignal) => request<HouseholdInsightsResponse>(`/api/households/${householdId}/insights/${year}/${month}`, { signal }, token),
   budgets: (householdId: string, token: string, signal?: AbortSignal) => request<Budget[]>(`/api/households/${householdId}/budgets`, { signal }, token),
-  recurringExpenses: (householdId: string, token: string, signal?: AbortSignal) => request<RecurringExpense[]>(`/api/households/${householdId}/recurring-expenses`, { signal }, token),
-  createRecurringExpense: (householdId: string, data: CreateRecurringExpensePayload, token: string) => request<RecurringExpense>(`/api/households/${householdId}/recurring-expenses`, { method: 'POST', body: JSON.stringify(data) }, token),
-  updateRecurringExpense: (householdId: string, recurringExpenseId: string, data: RecurringExpensePayload, token: string) => request<RecurringExpense>(`/api/households/${householdId}/recurring-expenses/${recurringExpenseId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
+  recurringExpenses: (householdId: string, token: string, signal?: AbortSignal) =>
+    request<RecurringExpenseResponse[]>(`/api/households/${householdId}/recurring-expenses`, { signal }, token)
+      .then(expenses => expenses.map(normalizeRecurringExpense)),
+  createRecurringExpense: (householdId: string, data: CreateRecurringExpensePayload, token: string) =>
+    request<RecurringExpenseResponse>(`/api/households/${householdId}/recurring-expenses`, { method: 'POST', body: JSON.stringify(data) }, token)
+      .then(normalizeRecurringExpense),
+  updateRecurringExpense: (householdId: string, recurringExpenseId: string, data: RecurringExpensePayload, token: string) =>
+    request<RecurringExpenseResponse>(`/api/households/${householdId}/recurring-expenses/${recurringExpenseId}`, { method: 'PATCH', body: JSON.stringify(data) }, token)
+      .then(normalizeRecurringExpense),
   materializeRecurringExpense: (householdId: string, recurringExpenseId: string, token: string) => request<RecurringExpenseMaterialization>(`/api/households/${householdId}/recurring-expenses/${recurringExpenseId}/materialize`, { method: 'POST' }, token),
+  savingsAccounts: (householdId: string, token: string, includeInactive = false, signal?: AbortSignal) => request<SavingsAccount[]>(`/api/households/${householdId}/savings-accounts?includeInactive=${includeInactive}`, { signal }, token),
+  savingsAccount: (householdId: string, accountId: string, token: string, signal?: AbortSignal) => request<SavingsAccount>(`/api/households/${householdId}/savings-accounts/${accountId}`, { signal }, token),
+  createSavingsAccount: (householdId: string, data: { name: string; institution?: string | null; description?: string | null; initialBalance?: number; initialBalanceDate?: string | null }, token: string) => request<SavingsAccount>(`/api/households/${householdId}/savings-accounts`, { method: 'POST', body: JSON.stringify(data) }, token),
+  updateSavingsAccount: (householdId: string, accountId: string, data: { name: string; institution?: string | null; description?: string | null; isActive: boolean }, token: string) => request<SavingsAccount>(`/api/households/${householdId}/savings-accounts/${accountId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
+  createSavingsTransaction: (householdId: string, accountId: string, data: { date: string; amount: number; type: Exclude<SavingsTransactionType, 'InitialDeposit'>; description?: string | null }, token: string) => request<SavingsTransaction>(`/api/households/${householdId}/savings-accounts/${accountId}/transactions`, { method: 'POST', body: JSON.stringify(data) }, token),
+  loans: (householdId: string, token: string, includeClosed = false, signal?: AbortSignal) => request<Loan[]>(`/api/households/${householdId}/loans?includeClosed=${includeClosed}`, { signal }, token),
+  loan: (householdId: string, loanId: string, token: string, signal?: AbortSignal) => request<Loan>(`/api/households/${householdId}/loans/${loanId}`, { signal }, token),
+  createLoan: (householdId: string, data: { name: string; lender?: string | null; originalPrincipal: number; annualInterestRate: number; termMonths: number; startDate: string }, token: string) => request<Loan>(`/api/households/${householdId}/loans`, { method: 'POST', body: JSON.stringify(data) }, token),
+  updateLoan: (householdId: string, loanId: string, data: { name: string; lender?: string | null; recurringExpenseId?: string | null; status: LoanStatus }, token: string) => request<Loan>(`/api/households/${householdId}/loans/${loanId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
+  createLoanPayment: (householdId: string, loanId: string, data: { date: string; amount: number; type: LoanPaymentType; description?: string | null }, token: string) => request<LoanPayment>(`/api/households/${householdId}/loans/${loanId}/payments`, { method: 'POST', body: JSON.stringify(data) }, token),
+  loanPaymentPlan: (householdId: string, loanId: string, token: string, signal?: AbortSignal) => request<LoanPaymentPlan>(`/api/households/${householdId}/loans/${loanId}/payment-plan`, { signal }, token),
+  syncLoanPayments: (householdId: string, loanId: string, token: string) => request<{ createdCount: number; outstandingPrincipal: number; status: LoanStatus; payments: LoanPayment[] }>(`/api/households/${householdId}/loans/${loanId}/payments/sync`, { method: 'POST' }, token),
   createExpense: (householdId: string, data: ExpensePayload, token: string) => request<Expense>(`/api/households/${householdId}/expenses`, { method: 'POST', body: JSON.stringify(data) }, token),
   updateExpense: (householdId: string, expenseId: string, data: UpdateExpensePayload, token: string) => request<Expense>(`/api/households/${householdId}/expenses/${expenseId}`, { method: 'PATCH', body: JSON.stringify(data) }, token),
   deleteExpense: (householdId: string, expenseId: string, token: string) => request<void>(`/api/households/${householdId}/expenses/${expenseId}`, { method: 'DELETE' }, token),
@@ -225,6 +284,7 @@ export const api = {
   createSubcategory: (householdId: string, categoryId: string, name: string, token: string) => request<Category['subcategories'][number]>(`/api/households/${householdId}/categories/${categoryId}/subcategories`, { method: 'POST', body: JSON.stringify({ name }) }, token),
   updateSubcategory: (householdId: string, categoryId: string, subcategoryId: string, name: string, token: string) => request<Category['subcategories'][number]>(`/api/households/${householdId}/categories/${categoryId}/subcategories/${subcategoryId}`, { method: 'PATCH', body: JSON.stringify({ name }) }, token),
   createBudget: (householdId: string, data: object, token: string) => request<Budget>(`/api/households/${householdId}/budgets`, { method: 'POST', body: JSON.stringify(data) }, token),
+  setPrimaryBudget: (householdId: string, budgetId: string, token: string) => request<void>(`/api/households/${householdId}/budgets/${budgetId}/primary`, { method: 'PUT' }, token),
   parseReceipt: (householdId: string, file: File, token: string, acceptLowQuality = false) => {
     const form = new FormData(); form.append('file', file)
     return request<ReceiptParseResult>(`/api/households/${householdId}/receipts/parse?acceptLowQuality=${acceptLowQuality}`, { method: 'POST', body: form }, token)
