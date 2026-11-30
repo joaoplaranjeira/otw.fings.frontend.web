@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, Check, LoaderCircle, WalletCards } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Check, LoaderCircle } from 'lucide-react'
 import { ApiError, type Budget } from './api'
 
 const lisbonDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon' })
@@ -37,8 +37,9 @@ export function ExpenseReview({ budgets, dates, onBack, onSave }: {
   const [selection, setSelection] = useState<string>()
   const budgetId = onlyBudget?.id ?? (selection === undefined ? eligible.find(budget => budget.isPrimary)?.id || ''
     : eligible.some(budget => budget.id === selection) ? selection : '')
-  const [confirmedBudgetStep, setConfirmedBudgetStep] = useState(false)
-  const confirmingDate = pastDates.length > 0 && (!!onlyBudget || confirmedBudgetStep)
+  const [dateConfirmed, setDateConfirmed] = useState(false)
+  const confirmingDate = pastDates.length > 0 && !dateConfirmed
+  const continueToBudget = confirmingDate && !onlyBudget
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const inFlight = useRef(false)
@@ -47,8 +48,8 @@ export function ExpenseReview({ budgets, dates, onBack, onSave }: {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (inFlight.current) return
-    if (!confirmingDate && pastDates.length) {
-      setConfirmedBudgetStep(true)
+    if (continueToBudget) {
+      setDateConfirmed(true)
       return
     }
     inFlight.current = true
@@ -76,7 +77,6 @@ export function ExpenseReview({ budgets, dates, onBack, onSave }: {
           </li>)}</ul>
         </div>
       </div>
-      <p className="expense-review-budget"><WalletCards size={16} /> {eligible.find(budget => budget.id === budgetId)?.name || 'Sem orçamento associado'}</p>
     </> : <>
       <label>Orçamento da despesa
         <select value={budgetId} onChange={event => setSelection(event.target.value)}>
@@ -92,12 +92,12 @@ export function ExpenseReview({ budgets, dates, onBack, onSave }: {
     <div className="modal-actions">
       <button type="button" className="secondary-button" disabled={saving} onClick={() => {
         setError('')
-        if (confirmingDate && !onlyBudget) setConfirmedBudgetStep(false)
+        if (!confirmingDate && pastDates.length > 0) setDateConfirmed(false)
         else onBack()
       }}><ArrowLeft size={16} /> Voltar</button>
       <button className="primary-button" disabled={saving}>
-        {saving ? <LoaderCircle className="spin" /> : !confirmingDate && pastDates.length ? <ArrowRight /> : <Check />}
-        {saving ? 'A guardar…' : confirmingDate ? 'Confirmar e guardar' : pastDates.length ? 'Continuar' : 'Guardar'}
+        {saving ? <LoaderCircle className="spin" /> : continueToBudget ? <ArrowRight /> : <Check />}
+        {saving ? 'A guardar…' : continueToBudget ? 'Confirmar data' : confirmingDate ? 'Confirmar e guardar' : 'Guardar'}
       </button>
     </div>
   </form>

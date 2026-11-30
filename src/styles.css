@@ -501,8 +501,7 @@
 .expense-date-confirmation p { margin: 5px 0 0; }
 .expense-date-confirmation ul { margin: 8px 0 0; padding-left: 18px; }
 .expense-date-confirmation li + li { margin-top: 4px; }
-.expense-review-budget, .expense-context { display: flex; align-items: center; gap: 7px; }
-.expense-review-budget { color: #5d4ceb; font-size: 12px; font-weight: 700; }
+.expense-context { display: flex; align-items: center; gap: 7px; }
 .expense-context svg { flex: none; }
 .budget-list { margin-top: 16px; }
 .budget-feedback { margin-top: 14px; }
