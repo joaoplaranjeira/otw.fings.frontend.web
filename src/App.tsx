@@ -55,24 +55,31 @@ function DateInput({value,onChange,required=false,min,max}:{value:string;onChang
   const [display,setDisplay]=useState(formatDate(value))
   useEffect(()=>{if(document.activeElement!==inputRef.current)setDisplay(formatDate(value))},[value])
   function parseDisplay(next:string){
-    const match=next.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
-    if(!match)return ''
-    const iso=`${match[3]}-${match[2]}-${match[1]}`
-    const parsed=new Date(`${iso}T12:00:00`)
-    return parsed.getFullYear()===Number(match[3])&&parsed.getMonth()+1===Number(match[2])&&parsed.getDate()===Number(match[1])?iso:''
+    const match = next.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+    if (!match || match[3] === '0000') return ''
+    const [, day, month, year] = match
+    const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
+    const parsed = new Date(`${iso}T00:00:00Z`)
+    return parsed.getUTCFullYear() === Number(year) && parsed.getUTCMonth() + 1 === Number(month) && parsed.getUTCDate() === Number(day) ? iso : ''
   }
-  function change(next:string){
-    const digits=next.replace(/\D/g,'').slice(0,8)
-    const clean=digits.length<=2?digits:digits.length<=4?`${digits.slice(0,2)}/${digits.slice(2)}`:`${digits.slice(0,2)}/${digits.slice(2,4)}/${digits.slice(4)}`
+  function change(input: HTMLInputElement) {
+    const next = input.value
+    let clean = next
+    // Add separators only when appending. While editing a segment, keep the browser's selection and caret.
+    if (input.selectionStart === next.length && (next.length > display.length || /^\d{8}$/.test(next))) {
+      clean = next
+        .replace(/^(\d{2})(\d{1,6})$/, '$1/$2')
+        .replace(/^(\d{1,2}\/\d{2})(\d{1,4})$/, '$1/$2')
+    }
     setDisplay(clean)
     const iso=parseDisplay(clean)
     const belowMinimum=!!iso&&!!min&&iso<dateInputValue(min)
     const aboveMaximum=!!iso&&!!max&&iso>dateInputValue(max)
     inputRef.current?.setCustomValidity(clean&&!iso?'Indica uma data válida no formato dia/mês/ano.':belowMinimum?`A data deve ser igual ou posterior a ${formatDate(min)}.`:aboveMaximum?`A data deve ser igual ou anterior a ${formatDate(max)}.`:'')
-    if(iso&&!belowMinimum&&!aboveMaximum)onChange(iso)
-    else if(!clean)onChange('')
+    if (iso && !belowMinimum && !aboveMaximum) onChange(iso)
+    else if (value) onChange('')
   }
-  return <input ref={inputRef} className="date-input" type="text" inputMode="numeric" autoComplete="off" required={required} value={display} placeholder="DD/MM/AAAA" aria-label="Data no formato dia/mês/ano" onChange={event=>change(event.currentTarget.value)} onBlur={()=>{const iso=parseDisplay(display);if(iso)setDisplay(formatDate(iso))}}/>
+  return <input ref={inputRef} className="date-input" type="text" inputMode="numeric" autoComplete="off" required={required} value={display} placeholder="DD/MM/AAAA" aria-label="Data no formato dia/mês/ano" onChange={event=>change(event.currentTarget)} onBlur={()=>{const iso=parseDisplay(display);if(iso)setDisplay(formatDate(iso))}}/>
 }
 
 function defaultComparisonRange(){
