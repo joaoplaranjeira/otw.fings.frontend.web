@@ -96,7 +96,7 @@ export type ExpensePayload = {
   merchantName?: string | null; merchantTaxNumber?: string | null; origin: number; lines?: ExpensePayloadLine[] | null
   budgetPeriodId?: string | null
 }
-export type UpdateExpensePayload = Omit<ExpensePayload, 'origin' | 'budgetPeriodId'>
+export type UpdateExpensePayload = Omit<ExpensePayload, 'origin'>
 export type Dashboard = {
   month: string; budget: number; plannedIncome: number; confirmedExpenses: number; available: number
   categories: { categoryId: string; categoryName: string; budget: number | null; spent: number; available: number | null }[]
